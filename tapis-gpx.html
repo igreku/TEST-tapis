@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilote Run 500 – parcours GPX</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f2f4f8;--card:#fff;--ink:#12151d;--mute:#5a6375;--line:#dce1ea;--acc:#2a3bd0;--onacc:#fff;--stop:#c8261f;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1219;--card:#171b25;--ink:#eef1f7;--mute:#98a1b4;--line:#293043;--acc:#8794ff;--onacc:#0f1219;--stop:#ff5a50}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(12px,env(safe-area-inset-top)) 12px 32px}
+main{max-width:560px;margin:0 auto;display:grid;gap:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:0 0 10px;color:var(--mute);font-weight:600}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:12px 10px;min-height:48px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.p{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.4;cursor:not-allowed}
+#stop{background:var(--stop);border-color:var(--stop);color:#fff;font-weight:700;font-size:18px;min-height:60px}
+.m{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.m b{display:block;font-size:34px;font-variant-numeric:tabular-nums;line-height:1.1}
+.m span{color:var(--mute);font-size:13px}
+.m .big b{font-size:52px}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:6px}
+.cons{display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px}
+.cons strong{font-size:22px;font-variant-numeric:tabular-nums}
+.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+#st,#rst,#log{color:var(--mute);font-size:14px}
+#map{height:280px;border-radius:10px;border:1px solid var(--line);margin:10px 0;background:var(--bg)}
+canvas{width:100%;height:90px;display:block}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;margin-top:6px}
+.stats b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;color:var(--mute)}
+input[type=file]{width:100%;font:inherit;color:var(--ink)}
+.off .ctl{pointer-events:none;opacity:.45}
+</style>
+</head>
+<body>
+<main id="app" class="off">
+<header>
+  <h1>Pilote Run 500</h1>
+  <button id="conn" class="p">Connecter le tapis</button>
+</header>
+<div id="st">Non connecté</div>
+
+<section>
+  <div class="m">
+    <div class="big"><b id="vSp">–</b><span>km/h</span></div>
+    <div class="big"><b id="vInc">–</b><span>% inclinaison</span></div>
+    <div><b id="vDist">–</b><span>distance tapis (km)</span></div>
+    <div><b id="vT">–</b><span>temps</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>Parcours GPX</h2>
+  <input id="gpx" type="file">
+  <div id="map"></div>
+  <canvas id="prof"></canvas>
+  <div class="stats">
+    <div><b id="sD">–</b><span>km</span></div>
+    <div><b id="sUp">–</b><span>D+ (m)</span></div>
+    <div><b id="sMax">–</b><span>pente max</span></div>
+    <div><b id="sG">–</b><span>pente actuelle</span></div>
+  </div>
+  <div class="act">
+    <button id="run" class="p">Lancer le parcours</button>
+    <button id="rewind">Revenir au départ</button>
+  </div>
+  <div id="rst" style="margin-top:8px">Importez un fichier GPX pour commencer.</div>
+</section>
+
+<section class="ctl">
+  <h2>Vitesse et pilotage manuel</h2>
+  <div class="cons"><span>Vitesse visée</span><strong id="cSp">0.0 km/h</strong></div>
+  <div class="row">
+    <button data-s="-0.5">−0,5</button><button data-s="-0.1">−0,1</button>
+    <button data-s="0.1">+0,1</button><button data-s="0.5">+0,5</button>
+  </div>
+  <div class="cons"><span>Inclinaison visée</span><strong id="cInc">0.0 %</strong></div>
+  <div class="row">
+    <button data-i="-1">−1</button><button data-i="-0.5">−0,5</button>
+    <button data-i="0.5">+0,5</button><button data-i="1">+1</button>
+  </div>
+  <div class="act">
+    <button id="start" class="p">Démarrer</button>
+    <button id="pause">Pause</button>
+  </div>
+</section>
+
+<button id="stop" class="ctl">ARRÊT</button>
+<div id="log"></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=s=>document.querySelector(s), app=$('#app');
+const STEP=20, LOOK=10; // pas de rééchantillonnage (m), anticipation de l'inclinaison (s)
+let cp,dev,q=Promise.resolve(),tS=0,tI=0,rg={s:[1,16],i:[0,10]},realSp=null;
+let R=null,rd=0,running=false,lead=0,timer=null,last=0;
+let map,layer,marker;
+
+const log=m=>$('#log').textContent=m;
+const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ---------- Bluetooth FTMS ---------- */
+function send(bytes){
+  q=q.then(()=>cp.writeValueWithResponse(new Uint8Array(bytes))).catch(e=>log('Erreur : '+e.message));
+  return q;
+}
+function setSpeed(k){
+  tS=Math.round(clamp(k,rg.s[0],rg.s[1])*10)/10;
+  const v=Math.round(tS*100);
+  $('#cSp').textContent=tS.toFixed(1)+' km/h';
+  return send([0x02,v&255,v>>8]);
+}
+function setInc(p){
+  tI=Math.round(clamp(p,rg.i[0],rg.i[1])*2)/2;
+  const v=Math.round(tI*10)&0xffff;
+  $('#cInc').textContent=tI.toFixed(1)+' %';
+  return send([0x03,v&255,v>>8]);
+}
+async function connect(){
+  try{
+    dev=await navigator.bluetooth.requestDevice({
+      filters:[{services:[0x1826]},{namePrefix:'DOMYOS'},{namePrefix:'Domyos'}],
+      optionalServices:[0x1826]
+    });
+    dev.addEventListener('gattserverdisconnected',onDrop);
+    $('#st').textContent='Connexion…';
+    const srv=await dev.gatt.connect();
+    const svc=await srv.getPrimaryService(0x1826);
+    try{const v=await (await svc.getCharacteristic(0x2ad4)).readValue();rg.s=[Math.max(v.getUint16(0,true)/100,1),v.getUint16(2,true)/100]}catch{}
+    try{const v=await (await svc.getCharacteristic(0x2ad5)).readValue();rg.i=[v.getInt16(0,true)/10,v.getInt16(2,true)/10]}catch{}
+    const d=await svc.getCharacteristic(0x2acd);
+    await d.startNotifications();
+    d.addEventListener('characteristicvaluechanged',parse);
+    cp=await svc.getCharacteristic(0x2ad9);
+    await cp.startNotifications();
+    cp.addEventListener('characteristicvaluechanged',e=>{
+      const v=e.target.value;
+      if(v.getUint8(0)===0x80&&v.getUint8(2)!==1){
+        const m={2:'commande non supportée',3:'valeur refusée',4:'échec',5:'non autorisé (démarrez le tapis ?)'};
+        log('Tapis : '+(m[v.getUint8(2)]||'réponse '+v.getUint8(2)));
+      }
+    });
+    await send([0x00]);
+    app.classList.remove('off');
+    $('#conn').textContent='Connecté';
+    $('#st').textContent=(dev.name||'Tapis')+' · vitesse '+rg.s[0]+'–'+rg.s[1]+' km/h · inclinaison '+rg.i[0]+'–'+rg.i[1]+' %';
+    log('');
+  }catch(e){
+    $('#st').textContent='Non connecté';
+    log('Connexion impossible : '+e.message);
+  }
+}
+function onDrop(){
+  stopRoute();
+  app.classList.add('off');
+  $('#conn').textContent='Reconnecter';
+  $('#st').textContent='Connexion perdue';
+}
+function parse(e){
+  const v=e.target.value,f=v.getUint16(0,true);let o=2;
+  if(!(f&1)){realSp=v.getUint16(o,true)/100;$('#vSp').textContent=realSp.toFixed(1);o+=2}
+  if(f&2)o+=2;
+  if(f&4){$('#vDist').textContent=((v.getUint8(o)|v.getUint8(o+1)<<8|v.getUint8(o+2)<<16)/1000).toFixed(2);o+=3}
+  if(f&8){$('#vInc').textContent=(v.getInt16(o,true)/10).toFixed(1);o+=4}
+  if(f&16)o+=4; if(f&32)o+=1; if(f&64)o+=1; if(f&128)o+=5; if(f&256)o+=1; if(f&512)o+=1;
+  if(f&1024)$('#vT').textContent=fmt(v.getUint16(o,true));
+}
+
+/* ---------- GPX ---------- */
+const hav=(a,b)=>{const r=Math.PI/180,dl=(b.la-a.la)*r,dn=(b.lo-a.lo)*r;
+  const h=Math.sin(dl/2)**2+Math.cos(a.la*r)*Math.cos(b.la*r)*Math.sin(dn/2)**2;
+  return 12742000*Math.asin(Math.sqrt(h))};
+
+function loadGpx(txt,name){
+  const x=new DOMParser().parseFromString(txt,'application/xml');
+  let pts=[...x.getElementsByTagName('trkpt')];
+  if(pts.length<2)pts=[...x.getElementsByTagName('rtept')];
+  if(pts.length<2)throw new Error('aucun point de parcours trouvé dans ce fichier');
+  const P=pts.map(p=>{const e=p.getElementsByTagName('ele')[0];
+    return{la:+p.getAttribute('lat'),lo:+p.getAttribute('lon'),e:e?parseFloat(e.textContent):NaN}});
+  let d=0;P[0].d=0;
+  for(let i=1;i<P.length;i++){d+=hav(P[i-1],P[i]);P[i].d=d}
+  if(d<200)throw new Error('parcours trop court');
+  const hasEle=P.some(p=>isFinite(p.e));
+  let prev=P.find(p=>isFinite(p.e));prev=prev?prev.e:0;
+  P.forEach(p=>{if(!isFinite(p.e))p.e=prev;prev=p.e});
+  // rééchantillonnage tous les 20 m
+  const n=Math.floor(d/STEP)+1,S=[];let j=0;
+  for(let k=0;k<n;k++){
+    const t=k*STEP;while(j<P.length-2&&P[j+1].d<t)j++;
+    const a=P[j],b=P[j+1],sd=b.d-a.d,f=sd>0?clamp((t-a.d)/sd,0,1):0;
+    S.push({la:a.la+(b.la-a.la)*f,lo:a.lo+(b.lo-a.lo)*f,e:a.e+(b.e-a.e)*f});
+  }
+  // lissage de l'altitude (±100 m) puis pente sur ±60 m
+  const E=S.map((_,k)=>{let s=0,c=0;for(let i=Math.max(0,k-5);i<=Math.min(n-1,k+5);i++){s+=S[i].e;c++}return s/c});
+  const g=E.map((_,k)=>{const a=Math.max(0,k-3),b=Math.min(n-1,k+3);return b>a?(E[b]-E[a])/((b-a)*STEP)*100:0});
+  let up=0;for(let k=1;k<n;k++)if(E[k]>E[k-1])up+=E[k]-E[k-1];
+  R={S,E,g,n,total:(n-1)*STEP,up,hasEle,name};
+  rd=0;
+  $('#sD').textContent=(R.total/1000).toFixed(2);
+  $('#sUp').textContent=hasEle?Math.round(up):'–';
+  $('#sMax').textContent=hasEle?Math.max(0,...g).toFixed(1)+' %':'–';
+  $('#sG').textContent='–';
+  drawMap();drawProfile();
+  $('#rst').textContent=name+(hasEle?'':' · pas d’altitude dans ce fichier : inclinaison laissée à 0 %');
+}
+const gAt=dist=>{
+  if(!R||!R.hasEle)return 0;
+  const k=clamp(Math.round(dist/STEP),0,R.n-1);
+  return Math.round(clamp(Math.max(0,R.g[k]),0,rg.i[1])*2)/2;
+};
+const posAt=dist=>{
+  const f=clamp(dist/STEP,0,R.n-1),k=Math.min(Math.floor(f),R.n-2),t=f-k,a=R.S[k],b=R.S[k+1];
+  return[a.la+(b.la-a.la)*t,a.lo+(b.lo-a.lo)*t];
+};
+
+/* ---------- Carte et profil ---------- */
+function drawMap(){
+  if(typeof L==='undefined'){$('#map').textContent='Carte indisponible (connexion internet requise).';return}
+  if(!map){
+    map=L.map('map');
+    const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+    const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18,attribution:'Esri'});
+    osm.addTo(map);L.control.layers({'Plan':osm,'Satellite':sat}).addTo(map);
+  }
+  if(layer)layer.remove();
+  layer=L.layerGroup().addTo(map);
+  for(let k=0;k<R.n-1;k+=5){
+    const e=Math.min(k+5,R.n-1),gr=clamp(R.g[Math.min(k+2,R.n-1)],0,12);
+    L.polyline(R.S.slice(k,e+1).map(p=>[p.la,p.lo]),{color:'hsl('+(140-140*gr/12)+',75%,42%)',weight:5,opacity:.9}).addTo(layer);
+  }
+  marker=L.circleMarker(posAt(0),{radius:8,color:'#fff',weight:3,fillColor:'#2a3bd0',fillOpacity:1}).addTo(layer);
+  map.fitBounds(L.polyline(R.S.map(p=>[p.la,p.lo])).getBounds(),{padding:[20,20]});
+}
+function drawProfile(){
+  const c=$('#prof'),dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  c.width=w*dpr;c.height=h*dpr;
+  const x=c.getContext('2d');x.scale(dpr,dpr);x.clearRect(0,0,w,h);
+  if(!R)return;
+  const lo=Math.min(...R.E),hi=Math.max(...R.E),rng=Math.max(hi-lo,10);
+  const X=k=>k/(R.n-1)*w,Y=e=>h-6-(e-lo)/rng*(h-16);
+  x.beginPath();x.moveTo(0,h);R.E.forEach((e,k)=>x.lineTo(X(k),Y(e)));x.lineTo(w,h);x.closePath();
+  x.fillStyle=css('--line');x.fill();
+  x.beginPath();R.E.forEach((e,k)=>k?x.lineTo(X(k),Y(e)):x.moveTo(X(k),Y(e)));
+  x.strokeStyle=css('--mute');x.lineWidth=1.5;x.stroke();
+  const px=rd/R.total*w;
+  x.strokeStyle=css('--acc');x.lineWidth=3;x.beginPath();x.moveTo(px,0);x.lineTo(px,h);x.stroke();
+}
+window.addEventListener('resize',drawProfile);
+
+/* ---------- Déroulé du parcours ---------- */
+function refreshRoute(){
+  if(!R)return;
+  if(marker)marker.setLatLng(posAt(rd));
+  if(map&&running)map.panTo(posAt(rd),{animate:true});
+  $('#sG').textContent=R.hasEle?gAt(rd).toFixed(1)+' %':'–';
+  drawProfile();
+}
+async function startRoute(){
+  if(!R)return log('Importez d’abord un fichier GPX.');
+  if(app.classList.contains('off'))return log('Connectez d’abord le tapis.');
+  if(running)return;
+  running=true;lead=4;
+  $('#run').textContent='Arrêter le parcours';
+  await send([0x07]);
+  timer=setInterval(()=>{
+    if(lead>0){
+      lead--;$('#rst').textContent='Démarrage… '+lead+' s';
+      if(lead===0){setSpeed(tS||6);setInc(gAt(0));last=performance.now()}
+      return;
+    }
+    const now=performance.now(),dt=(now-last)/1000;last=now;
+    const sp=realSp!==null?realSp:tS,v=sp/3.6;
+    rd=Math.min(R.total,rd+v*dt);
+    const g=gAt(rd+v*LOOK);          // on anticipe : le moteur d'inclinaison est lent
+    if(g!==tI)setInc(g);
+    refreshRoute();
+    $('#rst').textContent=(rd/1000).toFixed(2)+' km faits · reste '+((R.total-rd)/1000).toFixed(2)+' km'+(sp>0?' · ~'+fmt((R.total-rd)/v)+' à ce rythme':'');
+    if(rd>=R.total){stopRoute(true);$('#rst').textContent='Parcours terminé !'}
+  },1000);
+}
+function stopRoute(finish){
+  if(timer)clearInterval(timer);timer=null;
+  const was=running;running=false;
+  $('#run').textContent='Lancer le parcours';
+  if(was&&finish&&cp){setInc(0);send([0x08,0x01])}
+}
+
+/* ---------- Événements ---------- */
+$('#conn').onclick=connect;
+$('#gpx').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{stopRoute();loadGpx(await f.text(),f.name);log('')}catch(err){log('Fichier GPX illisible : '+err.message)}
+};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSpeed(tS+parseFloat(b.dataset.s)));
+document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(tI+parseFloat(b.dataset.i)));
+$('#start').onclick=async()=>{await send([0x07]);setTimeout(()=>{if(tS)setSpeed(tS);setInc(tI)},4000)};
+$('#pause').onclick=()=>send([0x08,0x02]);
+$('#stop').onclick=()=>{stopRoute();send([0x08,0x01]);tS=0;$('#cSp').textContent='0.0 km/h'};
+$('#run').onclick=()=>running?(stopRoute(),send([0x08,0x01])):startRoute();
+$('#rewind').onclick=()=>{if(running||!R)return;rd=0;refreshRoute();$('#rst').textContent='Retour au départ.'};
+
+if(!navigator.bluetooth)log('Web Bluetooth indisponible : ouvrez cette page dans Chrome sur Android, en HTTPS.');
+</script>
+</body>
+</html>
